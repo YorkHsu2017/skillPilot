@@ -138,7 +138,30 @@ The older `OPENAI_MODEL`, `OPENAI_BASE_URL`, and `OPENAI_API_BASE` names remain 
 
 ## Local skills
 
-Skill search is fast and local by default. Add `--learn` to let substantial successful runs extract reusable project-independent knowledge into `.skillPilot/skills`. Learning is opt-in because it adds a model call and not every coding task deserves permanent memory.
+Skill search is fast and local by default. A skill is injected only when its relevance to the task (lexical, or semantic with embeddings) reaches `SKILL_MIN_RELEVANCE` in `skillPilot/agent.py`; quality and success rate only affect ranking. Add `--learn` to let substantial successful runs extract reusable project-independent knowledge into `.skillPilot/skills`. Learning is opt-in because it adds a model call and not every coding task deserves permanent memory.
+
+## Personal assistant mode
+
+`york` (or `python -m skillPilot.personal`) runs the same agent as a personal assistant with the home directory as workspace, a shared skill library in `~/.skillPilot/skills`, and extra tools for long-term memory, schedule, Feishu, and GPT-SoVITS TTS (ported from `~/.yh/york`, standard library only).
+
+```bash
+york                  # interactive chat; file writes and shell commands ask first
+york ask "明天下午三点开会，记一下"
+york remind           # send due reminders to Feishu
+york report           # draft today's daily report from files changed today, send it to Feishu
+york serve            # Feishu bot over a long connection (needs lark-oapi)
+```
+
+Configuration lives in `~/.skillPilot/.env` (the `SKILLPILOT_*` model variables above, plus `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `FEISHU_DEFAULT_RECEIVE_ID`, `FEISHU_ALLOWED_OPEN_IDS`, `TTS_BASE_URL`, `TTS_REF_AUDIO_PATH`, `TTS_PROMPT_TEXT`). Feishu and TTS tools are only offered to the model when configured. If `~/.skillPilot/USER.md` exists it is added to every prompt as the user profile; the five most recent memories are added too. Paths and limits are constants at the top of `skillPilot/personal.py`.
+
+Sessions started from Feishu and `york report` are always `read-only`: the model can read files and use memory, schedule, and Feishu tools, but cannot write files or run shell commands. Only the open_ids in `FEISHU_ALLOWED_OPEN_IDS` (or `FEISHU_DEFAULT_RECEIVE_ID` when that is empty) get answers. `feishu_send` can only message the user.
+
+Cron example:
+
+```cron
+*/5 * * * * cd /path/to/skillPilot && /path/to/venv/bin/python -m skillPilot.personal remind >> ~/.skillPilot/remind.log 2>&1
+30 21 * * 1-5 cd /path/to/skillPilot && /path/to/venv/bin/python -m skillPilot.personal report >> ~/.skillPilot/report.log 2>&1
+```
 
 ## Development
 

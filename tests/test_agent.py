@@ -30,6 +30,40 @@ class FakeSession:
         pass
 
 
+class CommandSession:
+    def __init__(self, retry=False):
+        self.instructions = ""
+        self.tools = []
+        self.retry = retry
+        self.retried = False
+
+    @staticmethod
+    def command(call_id, exit_code):
+        return ModelTurn(
+            tool_calls=[
+                ToolCall(
+                    id=call_id,
+                    name="bash",
+                    arguments={"command": f"exit {exit_code}", "timeout": 5},
+                )
+            ]
+        )
+
+    def send_user(self, task):
+        return self.command("call_1", 7)
+
+    def send_tool_outputs(self, turn, outputs):
+        if self.retry and not self.retried and not outputs[0]["ok"]:
+            self.retried = True
+            return self.command("call_2", 0)
+        if outputs[0]["ok"]:
+            return ModelTurn(text="Command succeeded after retry.")
+        return ModelTurn(text="The command failed; the task is incomplete.")
+
+    def reset(self):
+        pass
+
+
 class FakeLLM:
     api_style = "responses"
     base_url = "https://example.test/v1"
@@ -37,11 +71,12 @@ class FakeLLM:
     total_input_tokens = 10
     total_output_tokens = 5
 
-    def __init__(self, fail=False):
+    def __init__(self, fail=False, session=None):
         self.fail = fail
+        self.session = session
 
     def new_session(self, *, instructions, tools):
-        session = FakeSession(self.fail)
+        session = self.session or FakeSession(self.fail)
         session.instructions = instructions
         session.tools = tools
         return session
@@ -84,3 +119,28 @@ def test_read_only_mode_blocks_mutation(tmp_path):
     assert result.tool_calls[0].success is False
     assert "read-only" in result.tool_calls[0].result["error"]
     assert not (tmp_path / "hello.py").exists()
+
+
+def test_agent_rejects_success_when_final_tool_round_fails(tmp_path):
+    agent = CodingAgent(
+        workspace=tmp_path,
+        llm=FakeLLM(session=CommandSession()),
+        progress=False,
+    )
+    result = agent.run("Run the required check")
+
+    assert result.success is False
+    assert result.tool_calls[0].result["exit_code"] == 7
+    assert result.error == "Final tool round failed: bash"
+
+
+def test_agent_allows_a_failed_tool_round_to_be_retried(tmp_path):
+    agent = CodingAgent(
+        workspace=tmp_path,
+        llm=FakeLLM(session=CommandSession(retry=True)),
+        progress=False,
+    )
+    result = agent.run("Run the required check")
+
+    assert result.success is True
+    assert [call.result["exit_code"] for call in result.tool_calls] == [7, 0]

@@ -123,15 +123,24 @@ def test_bash_failing_command(tmp_path):
 
 def test_sensitive_files_cannot_be_read_or_listed(tmp_path):
     registry = build_default_registry(tmp_path)
-    (tmp_path / ".env").write_text("TOKEN=secret", encoding="utf-8")
+    sensitive_files = {
+        ".env": "TOKEN=secret",
+        "private.key": "dummy private key",
+        "credentials.json": '{"token": "secret"}',
+    }
+    for name, content in sensitive_files.items():
+        (tmp_path / name).write_text(content, encoding="utf-8")
     listing = registry.run("list_files", {"path": "."})
-    assert ".env" not in listing["files"]
-    try:
-        registry.run("read_file", {"path": ".env"})
-    except PermissionError as exc:
-        assert "credential" in str(exc)
-    else:
-        raise AssertionError("Expected sensitive-file read to be blocked")
+    for name in sensitive_files:
+        assert name not in listing["files"]
+        try:
+            registry.run("read_file", {"path": name})
+        except PermissionError as exc:
+            assert "credential" in str(exc)
+        else:
+            raise AssertionError("Expected sensitive-file read to be blocked")
+        grep = registry.run("grep", {"pattern": "secret|private", "path": name})
+        assert grep["count"] == 0
 
     git_config = tmp_path / ".git" / "config"
     git_config.parent.mkdir()

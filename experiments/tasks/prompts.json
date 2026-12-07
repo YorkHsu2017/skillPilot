@@ -1,0 +1,14 @@
+{
+  "F1/L1": "Implement the logstats package described in README.md: parse nginx-style access-log lines and summarize them (status counts, top IPs, p95 latency), plus a command-line entry point.",
+  "F1/L2": "Implement the applog package described in README.md: parse application gateway log lines with ISO 8601 timestamps and summarize them (status counts, top IPs, p95 latency).",
+  "F1/L3": "Implement the logpro package described in README.md: parse access-log lines and summarize them with UTC time-window filtering, hourly buckets, and gzip input, plus a command-line entry point.",
+  "F1/L4": "Implement the logalert package described in README.md: validate an alert-rules config against its schema and evaluate per-hour error-rate and p95 latency rules over access-log lines.",
+  "F2/L1": "Implement the confcheck package described in README.md: validate JSON-like config data against a schema, collecting all errors with JSON paths and filling defaults.",
+  "F2/L2": "Implement the envconf package described in README.md: load typed configuration from environment variables and validate it against a schema with JSON-path errors and defaults.",
+  "F2/L3": "Implement the confplus package described in README.md: validate config data against a schema with enum, minimum/maximum, pattern, and dependency constraints, collecting all errors with JSON paths.",
+  "F2/L4": "Implement the apicheck package described in README.md: download all items from a paginated HTTP JSON API with retries and validate each item against a schema with JSON-path errors.",
+  "F3/L1": "Implement the pager package described in README.md: a urllib JSON HTTP client with retries, exponential backoff, and Link-header pagination.",
+  "F3/L2": "Implement the cursorpager package described in README.md: a urllib JSON HTTP client with retries, exponential backoff, and cursor pagination.",
+  "F3/L3": "Implement the pagerplus package described in README.md: a urllib JSON HTTP client with retries, Link-header pagination, ETag caching, and client-side rate limiting.",
+  "F3/L4": "Implement the remotelogs package described in README.md: download access-log shards from a paginated HTTP API with retries and summarize the log lines (status counts, top IPs, p95 latency)."
+}

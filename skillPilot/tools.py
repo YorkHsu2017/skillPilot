@@ -221,7 +221,11 @@ class WorkspaceTools:
         for candidate in iterator:
             if len(files) >= max_results:
                 break
-            if candidate.is_file() and not self._ignored(candidate):
+            if (
+                candidate.is_file()
+                and not self._ignored(candidate)
+                and not self._sensitive(candidate)
+            ):
                 files.append(str(candidate.relative_to(self.root)).replace("\\", "/"))
         return {"ok": True, "count": len(files), "files": sorted(files)}
 
@@ -320,11 +324,14 @@ class WorkspaceTools:
         for candidate in candidates:
             if len(matches) >= max_matches:
                 break
-            if not candidate.is_file() or self._ignored(candidate):
+            if not candidate.is_file() or self._ignored(candidate) or self._sensitive(candidate):
                 continue
             try:
-                lines = candidate.read_text(encoding="utf-8", errors="replace").splitlines()
-            except OSError:
+                resolved = self._resolve(candidate)
+                if self._ignored(resolved) or self._sensitive(resolved):
+                    continue
+                lines = resolved.read_text(encoding="utf-8", errors="replace").splitlines()
+            except (OSError, ValueError):
                 continue
             for line_no, line in enumerate(lines, 1):
                 if regex.search(line):
@@ -466,6 +473,7 @@ def build_default_registry(
     output_sink: OutputSink | None = None,
     permission_mode: str = "auto",
     approval_callback: ApprovalCallback | None = None,
+    extra_tools: list[ToolSpec] | None = None,
 ) -> ToolRegistry:
     workspace_tools = WorkspaceTools(
         workspace,
@@ -556,4 +564,4 @@ def build_default_registry(
             workspace_tools.git_diff,
         ),
     ]
-    return ToolRegistry(specs, workspace_tools)
+    return ToolRegistry(specs + (extra_tools or []), workspace_tools)

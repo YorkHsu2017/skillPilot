@@ -204,8 +204,8 @@ class SkillValidator:
                     },
                     {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
                 ],
-                0.0,
-                300,
+                temperature=0.0,
+                max_tokens=300,
             )
         except (RuntimeError, Exception):
             return 0.5  # Neutral on failure
@@ -314,7 +314,14 @@ class SkillStore:
         except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             return None
 
-    def search(self, query: str, *, top_k: int = 5) -> list[tuple[SkillRecord, float]]:
+    def search(
+        self, query: str, *, top_k: int = 5, min_relevance: float = 0.0
+    ) -> list[tuple[SkillRecord, float]]:
+        """Rank skills by a blend of relevance, quality, and success rate.
+
+        ``min_relevance`` gates on relevance alone (semantic if available, else
+        lexical), so a high-quality but unrelated skill cannot pass on quality.
+        """
         all_skills = self.list()
         if not all_skills:
             return []
@@ -341,6 +348,11 @@ class SkillStore:
             semantic_score = 0.0
             if query_embedding is not None and skill.embedding:
                 semantic_score = max(0.0, _cosine_similarity(query_embedding, skill.embedding))
+                relevance = semantic_score
+            else:
+                relevance = lexical_score
+            if relevance < min_relevance:
+                continue
 
             # Quality score component
             quality = skill.quality_score

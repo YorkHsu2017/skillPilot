@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
+from skillPilot.llm import OpenAICompatibleLLM
 from skillPilot.models import SkillRecord
 from skillPilot.skills import (
     _CONSECUTIVE_FAILURE_THRESHOLD,
@@ -188,6 +189,21 @@ class TestLLMQualityCheck:
         skill = _make_skill()
         score = SkillValidator.llm_quality_check(skill, None)
         assert score == 0.5
+
+    def test_openai_client_keyword_only_signature(self, monkeypatch):
+        client = OpenAICompatibleLLM(provider="chat", base_url="http://localhost:11434/v1")
+        requests = []
+
+        def fake_request(method, path, payload=None):
+            requests.append((method, path))
+            content = json.dumps({"clarity": 5, "reusability": 5, "completeness": 5})
+            return {"choices": [{"message": {"content": content}}]}
+
+        monkeypatch.setattr(client, "_request_json", fake_request)
+        score = SkillValidator.llm_quality_check(_make_skill(), client.chat)
+
+        assert score == 1.0
+        assert requests == [("POST", "/chat/completions")]
 
     def test_high_quality_llm(self):
         skill = _make_skill()

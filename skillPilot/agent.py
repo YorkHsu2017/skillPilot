@@ -11,9 +11,13 @@ from typing import Any, Callable
 from .llm import LLMError, ModelSession, ModelTurn, OpenAICompatibleLLM, StreamSink
 from .models import AgentResult, ToolCallLog
 from .skills import SkillStore
-from .tools import ApprovalCallback, OutputSink, ToolRegistry, build_default_registry
+from .tools import ApprovalCallback, OutputSink, ToolRegistry, ToolSpec, build_default_registry
 
 EventSink = Callable[[str], None]
+ContextFn = Callable[[], str]
+
+# A skill is injected only if its relevance (not its blended score) reaches this.
+SKILL_MIN_RELEVANCE = 0.12
 
 
 def _truncate(text: str, limit: int = 12000) -> str:
@@ -63,6 +67,8 @@ class CodingAgent:
         enable_skill_evolution: bool = False,
         permission_mode: str = "auto",
         approval_callback: ApprovalCallback | None = None,
+        context_fn: ContextFn | None = None,
+        extra_tools: list[ToolSpec] | None = None,
     ) -> None:
         self.workspace = Path(workspace).expanduser().resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
@@ -72,6 +78,7 @@ class CodingAgent:
             output_sink=output_sink,
             permission_mode=permission_mode,
             approval_callback=approval_callback,
+            extra_tools=extra_tools,
         )
         # Network embeddings add latency and frequently are unavailable on
         # compatible gateways. Lexical search is instant; semantic search is opt-in.
@@ -91,6 +98,7 @@ class CodingAgent:
         self.stream_sink = stream_sink  # native event streaming is provider-specific
         self.progress = progress
         self.enable_skill_evolution = enable_skill_evolution
+        self.context_fn = context_fn
         self.history: list[dict[str, str]] = []
         self._session: ModelSession | None = None
 
@@ -128,12 +136,12 @@ class CodingAgent:
             return AgentResult(False, "Task is empty.", [], error="Task is empty")
 
         self.event_sink("[context] reading repository")
-        relevant = self.skills.search(task, top_k=3)
-        selected = [skill for skill, score in relevant if score >= 0.12]
+        relevant = self.skills.search(task, top_k=3, min_relevance=SKILL_MIN_RELEVANCE)
+        selected = [skill for skill, _score in relevant]
         if selected:
             self.event_sink("[skills] using " + ", ".join(skill.name for skill in selected))
 
-        instructions = self._build_instructions(relevant)
+        instructions = self._build_instructions(selected)
         if self._session is None:
             try:
                 self._session = self.llm.new_session(
@@ -157,6 +165,7 @@ class CodingAgent:
         success = False
         error: str | None = None
         turn: ModelTurn | None = None
+        last_tool_failures: list[str] = []
 
         try:
             self.event_sink(f"[agent] working with {self.llm.model}")
@@ -183,14 +192,21 @@ class CodingAgent:
                     if permission_failure is not None:
                         success = False
                         error = str(permission_failure.result.get("error"))
+                    if last_tool_failures:
+                        success = False
+                        if error is None:
+                            error = "Final tool round failed: " + ", ".join(last_tool_failures)
                     if not turn.text:
                         error = "Model returned neither text nor tool calls"
                     break
 
                 outputs: list[dict[str, Any]] = []
+                last_tool_failures = []
                 for call in turn.tool_calls:
                     observation = self._run_tool(call.name, call.arguments, step)
                     outputs.append(observation["result"])
+                    if not observation["success"]:
+                        last_tool_failures.append(call.name)
                     tool_logs.append(
                         ToolCallLog(
                             name=call.name,
@@ -266,18 +282,17 @@ class CodingAgent:
             success = False
         return {"success": success, "result": result}
 
-    def _build_instructions(self, relevant: list[tuple[Any, float]]) -> str:
+    def _build_instructions(self, selected: list[Any]) -> str:
         mode_rule = {
             "auto": "You may edit files and run commands needed to complete the task.",
             "ask": "Mutating tools require user approval. Group work sensibly to avoid needless prompts.",
-            "read-only": "This is a read-only session. Inspect and explain; do not attempt mutations.",
+            "read-only": "This is a read-only session. Inspect and explain; do not attempt file edits or shell commands.",
         }[self.permission_mode]
         skill_text = "\n\n".join(
-            f"Reusable skill: {skill.name}\n{_truncate(skill.body, 3500)}"
-            for skill, score in relevant
-            if score >= 0.12 and skill.status == "active"
+            f"Reusable skill: {skill.name}\n{_truncate(skill.body, 3500)}" for skill in selected
         )
         context = self._repository_context()
+        personal = f"\n\nPersonal context:\n{self.context_fn()}" if self.context_fn else ""
         return f"""
 You are SkillPilot, an autonomous coding agent operating in the user's existing repository.
 
@@ -300,7 +315,7 @@ Repository snapshot (may be truncated):
 {context}
 
 Relevant reusable knowledge:
-{skill_text or "(none)"}
+{skill_text or "(none)"}{personal}
 """.strip()
 
     def _repository_context(self) -> str:

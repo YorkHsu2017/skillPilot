@@ -225,6 +225,10 @@ def main(argv: list[str] | None = None) -> int:
     status = agent.status()
     print(f"SkillPilot {__version__}  ·  {status['model']} via {status['provider']}")
     print(f"workspace  {status['workspace']}")
+    return _repl(agent, client)
+
+
+def _repl(agent: CodingAgent, client: OpenAICompatibleLLM) -> int:
     print("Type /help for commands. Ctrl+C interrupts a run; Ctrl+D exits.")
     while True:
         try:
