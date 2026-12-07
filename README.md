@@ -140,6 +140,33 @@ The older `OPENAI_MODEL`, `OPENAI_BASE_URL`, and `OPENAI_API_BASE` names remain 
 
 Skill search is fast and local by default. A skill is injected only when its relevance to the task (lexical, or semantic with embeddings) reaches `SKILL_MIN_RELEVANCE` in `skillPilot/agent.py`; quality and success rate only affect ranking. Add `--learn` to let substantial successful runs extract reusable project-independent knowledge into `.skillPilot/skills`. Learning is opt-in because it adds a model call and not every coding task deserves permanent memory.
 
+## Skill evaluation
+
+The `experiments/` directory contains the three-arm evaluation harness used to measure reusable skills:
+
+- **NS**: no skills and no learning.
+- **AL**: automatic skill learning, with a skill library shared across tasks within each repetition.
+- **OR**: pre-written oracle skills for the applicable levels.
+
+The suite covers three task families at four difficulty levels with three repetitions. Every run starts from a fresh task copy and is graded with both public and hidden unit tests. `experiments/report.py` compares total model token usage, including skill-learning and quality-validation calls, and test pass rates against the NS baseline.
+
+The previous evaluation reported the following average results compared with NS:
+
+| Metric | Result vs. NS |
+| --- | ---: |
+| Token savings | **18.2%** |
+| Pass-rate improvement | **+10.92%** |
+
+To validate the task fixtures or rerun the evaluation with the configured model:
+
+```bash
+python experiments/verify.py
+python experiments/run.py
+python experiments/report.py
+```
+
+The runner writes raw outputs under `experiments/runs/`. Rerunning the evaluation calls the configured model API and may incur usage costs.
+
 ## Personal assistant mode
 
 `york` (or `python -m skillPilot.personal`) runs the same agent as a personal assistant with the home directory as workspace, a shared skill library in `~/.skillPilot/skills`, and extra tools for long-term memory, schedule, Feishu, and GPT-SoVITS TTS (ported from `~/.yh/york`, standard library only).
